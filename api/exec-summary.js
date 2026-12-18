@@ -1,6 +1,7 @@
 import { get } from '@vercel/blob';
 import crypto from 'node:crypto';
 import { driveConfig, folderIdFromUrl, listDriveFiles, asExtractable, isReadable, downloadDriveFile, driveErrorMessage } from './_gdrive.js';
+import { driveListHandler } from './_drive-list.js';
 
 const BLOB_PATH = 'nehemiah/ranked-properties.json';
 const MAX_DOC_CHARS = 60000;        // cap extracted document text fed to the model
@@ -85,6 +86,9 @@ async function extractText(file, bufOverride) {
 }
 
 export default async function handler(req, res) {
+  // GET /api/drive is rewritten here (vercel.json) to stay under the
+  // 12-function limit on Vercel's Hobby plan.
+  if (req.method === 'GET') return driveListHandler(req, res);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
