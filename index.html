@@ -796,6 +796,10 @@
         }
 
         .raw-score-label { font-size: 0.7rem; color: #94a3b8; }
+        .raw-criteria-value { font-size: 0.82rem; color: #0f172a; margin-top: 4px; font-weight: 500; }
+        .need-source { display: inline-block; background: #fee2e2; color: #b91c1c; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em; padding: 3px 7px; border-radius: 6px; }
+        .src-wanted, .src-est, .src-pending { font-size: 0.7rem; color: #94a3b8; margin-top: 3px; }
+        .criteria-score.need { color: #dc2626; font-size: 0.7rem; font-weight: 700; }
 
         .weight-selector {
             display: flex;
@@ -1612,6 +1616,8 @@
         .sort-bubble:hover { color: #b8860b; }
         .sort-bubble.active { background: linear-gradient(135deg,#fcd34d,#f59e0b); color: #78350f; box-shadow: 0 1px 4px rgba(245,158,11,0.35); }
         .criteria-list { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+        .crit-hint { grid-column: 2 / -1; font-size: 0.78rem; color: #475569; background: #f1f5f9; border-radius: 8px; padding: 6px 10px; }
+        .crit-hint-btn { margin-left: 6px; font-size: 0.75rem; padding: 2px 8px; border-radius: 6px; border: 1px solid #b8860b; background: #fff; color: #8a6508; cursor: pointer; }
         .criteria-row { display: grid; grid-template-columns: 44px minmax(0, 1.6fr) 28px minmax(120px, 180px) 60px 28px; gap: 10px; align-items: center; padding: 12px 14px; background: #fafafa; border: 1px solid #e2e8f0; border-radius: 10px; }
         .criteria-row .crit-weight { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 26px; padding: 0 8px; font-size: 0.78rem; font-weight: 700; border-radius: 999px; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
         .criteria-row .crit-weight.w-2x { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
@@ -3181,7 +3187,7 @@
                     </div>
 
                     <div class="analyzer-details-grid">
-                        <div><label>Town / market</label><input type="text" id="analyzerPropTown" list="analyzerTownList" placeholder="Start typing…"></div>
+                        <div><label>Town / market</label><input type="text" id="analyzerPropTown" list="analyzerTownList" placeholder="Start typing…" onchange="renderAnalyzerCriteria()"></div>
                         <div><label>Deal stage</label><select id="analyzerPropStatus">
                             <option value="">— none —</option>
                             <option>Watching</option><option>Researching</option><option>Visited</option>
@@ -3455,6 +3461,7 @@
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="data/market-data.js"></script>
     <script>
         // ============ 42 NEHEMIAH CRITERIA WITH FULL DATA ============
         const nehemiahCriteria = {
@@ -3539,231 +3546,226 @@
                 color: '#ec4899',
                 criteria: [
                     { id: 28, name: "Entitlement risk / zoning", desc: "Zoning, permitting feasibility & resort-use classification", source: "Local County Zoning Maps / State Land Use Codes", url: "#", weight: 7 },
-                    { id: 29, name: "Competitive supply density", desc: "Competing resorts within X miles", source: "STR Global / CBRE Supply Tracker", url: "https://str.com", weight: 6 },
+                    { id: 29, name: "Competitive supply density", desc: "Resorts within a 30-min drive (proven demand)", source: "STR Global / CBRE Supply Tracker", url: "https://str.com", weight: 6 },
                     { id: 30, name: "Visitor volume growth rate", desc: "Tourism growth trend for the region", source: "US Travel Association", url: "https://www.ustravel.org/research", weight: 7 },
                     { id: 40, name: "F&B service density", desc: "# of restaurants within 5-mile radius (3-8 ideal)", source: "Yelp Fusion API / ESRI Business Analyst", url: "https://www.yelp.com/developers", weight: 5 },
                     { id: 45, name: "Wedding/event market size", desc: "Annual weddings & corporate events in region", source: "The Knot / WeddingWire Market Data", url: "https://www.theknot.com", weight: 8 },
-                    { id: 46, name: "Vendor ecosystem", desc: "Caterers, florists, photographers within 1 hr", source: "Yelp/Google Business Data", url: "#", weight: 7 }
+                    { id: 46, name: "Vendor ecosystem", desc: "Caterers, florists, photographers within 1 hr", source: "Yelp/Google Business Data", url: "#", weight: 7 },
+                    { id: 47, name: "Luxury resort within 20–30 min", desc: "A $700+ ADR resort within a 20-min drive (full credit), sliding to 60% at 30 min; nothing beyond 30 min", source: "Nehemiah resort DB + OSRM road drive times", url: "#", weight: 10 }
                 ]
             }
         };
 
-        // ============ REAL-TIME SCORING ENGINE ============
-        // Access penalties for known hard-to-reach locations
-        // Access penalty = drive-time to a genuine LARGE-HUB airport, offset only
-        // by a nearby regional field to the degree its real passenger volume /
-        // year-round connectivity earns it (FAA CY2024 hub class). A seasonal
-        // nonhub strip (Telluride/Aspen/Eagle/Hayden) barely offsets remoteness;
-        // a broad small hub (Bozeman/Reno/Spokane/Boise) offsets meaningfully.
-        const accessPenalties = {
-            // EXTREME (-38 to -45): island/ferry/small-plane only, or 4.5hr+ to a large hub
-            'Nantucket|MA': -45, 'Mackinac Island|MI': -45, 'Block Island|RI': -45,
-            'Telluride|CO': -42, 'Hana|HI': -40, 'Canyon Point|UT': -40,
-            // VERY HIGH (-28 to -35): 3.5-4.5hr to a large hub; nonhub/seasonal airport only
-            'Key West|FL': -35, 'Saratoga|WY': -35, 'Crested Butte|CO': -32,
-            'Darby|MT': -32, 'Bandon|OR': -32, 'Dolores|CO': -32, 'Big Sur|CA': -30,
-            'Aspen|CO': -30, 'Snowmass Village|CO': -30, 'Greenough|MT': -30,
-            'Mammoth Lakes|CA': -30, 'Winthrop|WA': -30, 'Walland|TN': -30,
-            // HIGH (-22 to -28): 2.5-3.5hr to a large hub, or far w/ moderate regional
-            'Steamboat Springs|CO': -28, 'Morris|CT': -28, 'Meadows of Dan|VA': -28,
-            'Mendocino|CA': -28, 'Jackson|WY': -26, 'Teton Village|WY': -26,
-            'Whitefish|MT': -25, 'Bigfork|MT': -25, 'Sun Valley|ID': -25, 'Ketchum|ID': -25,
-            'McCall|ID': -25, 'Bar Harbor|ME': -25, 'Moab|UT': -25, 'Big Sky|MT': -24,
-            'Taos Ski Valley|NM': -24, 'Lutsen|MN': -22, 'Tofte|MN': -22,
-            'Taos|NM': -22, 'Barnard|VT': -22, 'Lake Placid|NY': -22, 'Pray|MT': -22,
-            // MODERATE (-15 to -20): 1.5-2.5hr to a large hub, or broad regional nearby
-            'Stratton|VT': -20, 'Killington|VT': -20, 'Springdale|UT': -18,
-            'Bozeman|MT': -18, 'Fish Creek|WI': -18, 'Ephraim|WI': -18,
-            'Sister Bay|WI': -18, 'Egg Harbor|WI': -18, 'Baileys Harbor|WI': -18,
-            'Princeville|HI': -18, 'Highlands|NC': -18, 'Beaver Bay|MN': -18,
-            'Bretton Woods|NH': -18, 'Manchester|VT': -18, 'Woodstock|VT': -18,
-            'Leavenworth|WA': -18, 'North Adams|MA': -18, 'Williamstown|MA': -18,
-            'Hunter|NY': -15, 'Windham|NY': -15, 'Livingston Manor|NY': -15, 'Beaver Creek|CO': -15, 'Vail|CO': -15,
-            'Carmel Valley|CA': -15, 'Santa Fe|NM': -12, 'Bend|OR': -15,
-            'Sunriver|OR': -15, 'Sisters|OR': -15, 'Door County|WI': -15,
-            'Two Harbors|MN': -15, 'Kohala Coast|HI': -15, 'Stowe|VT': -15,
-            'Boothbay Harbor|ME': -15, 'Truckee|CA': -15, 'South Lake Tahoe|CA': -15,
-            'Incline Village|NV': -15,
-            // LOW (-8 to -12): 1-2hr to a large hub, or large hub <1hr w/ pass/avalanche risk
-            'Carmel|CA': -12, 'Ojai|CA': -12, 'Kapalua|HI': -12, 'Kona|HI': -12,
-            'Sturgeon Bay|WI': -12, 'Sedona|AZ': -12, 'Breckenridge|CO': -12,
-            'Keystone|CO': -12, 'Coeur d\'Alene|ID': -12, 'Lenox|MA': -12,
-            'Bolton Landing|NY': -12, 'Catskill|NY': -12, 'Government Camp|OR': -12, 'Winter Park|CO': -10,
-            'Estes Park|CO': -10, 'Healdsburg|CA': -10, 'Calistoga|CA': -10,
-            'Monterey|CA': -10, 'Cannon Beach|OR': -10, 'Kennebunkport|ME': -10,
-            'Payson|AZ': -10, 'Kingston|NY': -10,
-            // MINIMAL (0 to -8): large hub <1hr, or excellent year-round access
-            'St. Helena|CA': -8, 'Sundance|UT': -8, 'Snowbird|UT': -8, 'Alta|UT': -8,
-            'Wanship|UT': -8, 'Sonoma|CA': -8, 'Yountville|CA': -8, 'Rutherford|CA': -8,
-            'Half Moon Bay|CA': -8, 'Asheville|NC': -8, 'Wailea|HI': -8,
-            'Napa|CA': -5, 'Park City|UT': -5, 'Deer Valley|UT': -5, 'Palm Springs|CA': -5,
-            'Tucson|AZ': -5, 'Montecito|CA': -5, 'Scottsdale|AZ': 0, 'Paradise Valley|AZ': 0,
-            'La Jolla|CA': 0, 'Laguna Beach|CA': 0, 'Newport Beach|CA': 0,
-            'Charleston|SC': 0, 'Savannah|GA': 0, 'New York|NY': 0
+        // ============ REAL-DATA SCORING ENGINE ============
+        // Every criterion is scored from a real, cited source (data/market-data.js,
+        // built by scripts/build_market_data.py) or from the Nehemiah resort
+        // database. A criterion with no source returns null, shows
+        // "NEED REAL SOURCE" in the Raw Data tab, and is left OUT of the totals
+        // (never filled with a placeholder).
+        const MARKET_DATA = window.NEHEMIAH_MARKET_DATA || { meta: {}, cities: {} };
+        const LUXURY_ADR = 700;        // "luxury resort" = $700+ ADR
+        const FULL_CREDIT_MIN = 20;    // full credit for a resort within a 20-min drive
+        const MAX_DRIVE_MIN = 30;      // nothing beyond a 30-min drive counts
+
+        function cityKey(c) { return `${c.name}|${c.state}`; }
+        function marketDataFor(c) { return MARKET_DATA.cities[cityKey(c)] || null; }
+
+        let _cityIndex = null;
+        function cityIndex() {
+            if (!_cityIndex) {
+                _cityIndex = {};
+                usCities.forEach(c => { _cityIndex[cityKey(c)] = c; });
+            }
+            return _cityIndex;
+        }
+
+        function milesBetween(lat1, lng1, lat2, lng2) {
+            const R = 3958.8, toR = Math.PI / 180;
+            const dLat = (lat2 - lat1) * toR, dLng = (lng2 - lng1) * toR;
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toR) * Math.cos(lat2 * toR) * Math.sin(dLng / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        // Drive minutes from a town to a resort's town. Uses the real road time
+        // (OSRM) from market-data.js; falls back to a straight-line estimate
+        // (x1.3 road factor at 45 mph) for resorts added after the last data build.
+        function driveMinutesTo(city, resortCityKey) {
+            if (cityKey(city) === resortCityKey) return { min: 0, est: false };
+            const md = marketDataFor(city);
+            if (md && md.driveToResortCity && md.driveToResortCity[resortCityKey] !== undefined) {
+                return { min: md.driveToResortCity[resortCityKey], est: false };
+            }
+            const rc = cityIndex()[resortCityKey];
+            if (!rc) return null;
+            const mi = milesBetween(city.lat, city.lng, rc.lat, rc.lng);
+            return { min: Math.round(mi * 1.3 / 45 * 60), est: true };
+        }
+
+        // 1.0 within 20 min, sliding to 0.5 at 30 min, 0 beyond 30 min.
+        function proximityWeight(min) {
+            if (min <= FULL_CREDIT_MIN) return 1;
+            if (min <= MAX_DRIVE_MIN) return 1 - 0.5 * (min - FULL_CREDIT_MIN) / (MAX_DRIVE_MIN - FULL_CREDIT_MIN);
+            return 0;
+        }
+
+        // Resorts within a 30-min drive, nearest first, with proximity weights.
+        function nearbyResorts(city) {
+            const out = [];
+            for (const r of resortDatabase) {
+                const d = driveMinutesTo(city, `${r.city}|${r.state}`);
+                if (!d) continue;
+                const w = proximityWeight(d.min);
+                if (w > 0) out.push({ r, min: d.min, est: d.est, w });
+            }
+            return out.sort((a, b) => a.min - b.min);
+        }
+
+        // Luxury-proximity points (0-100): 100 within 20 min, 60 at 30 min, 0 beyond.
+        function luxuryProximityScore(min) {
+            if (min == null) return 0;
+            if (min <= FULL_CREDIT_MIN) return 100;
+            if (min <= MAX_DRIVE_MIN) return Math.round(100 - 4 * (min - FULL_CREDIT_MIN));
+            return 0;
+        }
+
+        // ---- Percentile ranks across all Nehemiah markets ----
+        const _pctCache = {};
+        function percentile(metric, v, invert) {
+            if (v == null || isNaN(v)) return null;
+            if (!_pctCache[metric]) {
+                _pctCache[metric] = Object.values(MARKET_DATA.cities)
+                    .map(c => c[metric]).filter(x => x != null && !isNaN(x)).sort((a, b) => a - b);
+            }
+            const arr = _pctCache[metric];
+            if (!arr.length) return null;
+            let lo = 0, hi = arr.length;
+            while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] < v) lo = m + 1; else hi = m; }
+            let eq = lo; while (eq < arr.length && arr[eq] === v) eq++;
+            const p = Math.round(((lo + (eq - lo) / 2) / arr.length) * 100);
+            return invert ? 100 - p : p;
+        }
+
+        // Piecewise-linear scale: points = [[x, score], ...] with x ascending.
+        function scaleBy(points, x) {
+            if (x <= points[0][0]) return points[0][1];
+            for (let i = 1; i < points.length; i++) {
+                if (x <= points[i][0]) {
+                    const [x0, y0] = points[i - 1], [x1, y1] = points[i];
+                    return Math.round(y0 + (y1 - y0) * (x - x0) / (x1 - x0));
+                }
+            }
+            return points[points.length - 1][1];
+        }
+
+        const fmtUsd = n => '$' + Math.round(n).toLocaleString();
+        const fmtPct = n => (Math.round(n * 10) / 10) + '%';
+        const fmtPop = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n);
+
+        const SRC = {
+            acs: (t) => ({ source: `US Census ACS 2020–24 5-yr (${t})`, url: 'https://www.census.gov/programs-surveys/acs/data/summary-file.html' }),
+            popest: { source: 'US Census county population estimates, 2020–24', url: 'https://www.census.gov/data/tables/time-series/demo/popest/2020s-counties-total.html' },
+            fhfa: { source: 'FHFA House Price Index (ZIP5, annual)', url: 'https://www.fhfa.gov/data/hpi/datasets' },
+            nri: { source: 'FEMA National Risk Index (county)', url: 'https://hazards.fema.gov/nri/' },
+            usda: { source: 'USDA ERS Natural Amenities Scale (county)', url: 'https://www.ers.usda.gov/data-products/natural-amenities-scale' },
+            osrmMetro: { source: 'OSRM road drive time; Census metro areas 1M+', url: 'https://project-osrm.org/' },
+            osrmAir: { source: 'OSRM road drive time; OurAirports large airports', url: 'https://ourairports.com/data/' },
+            zctaPop: { source: 'US Census ACS 2020–24 population by ZCTA (radius sum)', url: 'https://www.census.gov/programs-surveys/acs/data/summary-file.html' },
+            db: { source: 'Nehemiah resort database (researched estimates)', url: '#' }
         };
 
-        // Get metro population for a city (from resort data or estimate)
-        function getCityMetroPop(cityName, state) {
-            const resort = resortDatabase.find(r =>
-                r.city.toLowerCase() === cityName.toLowerCase() && r.state === state
-            );
-            if (resort) return resort.metroPop;
+        // Evaluators: (city, ctx) -> { score 0-100, display, source, url, kind } | null
+        // kind: 'real' = public dataset; 'db' = Nehemiah resort DB estimates.
+        const criterionEvaluators = {
+            // ---- Wealth ----
+            1: (c, x) => x.md && x.md.medIncome != null && { score: percentile('medIncome', x.md.medIncome), display: `${fmtUsd(x.md.medIncome)} median household income`, ...SRC.acs('B19013'), kind: 'real' },
+            2: (c, x) => x.md && x.md.pctHomes1M != null && { score: percentile('pctHomes1M', x.md.pctHomes1M), display: `${fmtPct(x.md.pctHomes1M)} of owner homes valued $1M+`, ...SRC.acs('B25075'), kind: 'real' },
+            3: (c, x) => x.md && x.md.pctHH200k != null && { score: percentile('pctHH200k', x.md.pctHH200k), display: `${fmtPct(x.md.pctHH200k)} of households earn $200K+ (HNW proxy)`, ...SRC.acs('B19001'), kind: 'real' },
+            4: (c, x) => x.md && x.md.pctSeasonal != null && { score: percentile('pctSeasonal', x.md.pctSeasonal), display: `${fmtPct(x.md.pctSeasonal)} of homes are seasonal / second homes`, ...SRC.acs('B25004'), kind: 'real' },
+            // ---- Property ----
+            7: (c, x) => x.md && x.md.hpa5yr != null && { score: percentile('hpa5yr', x.md.hpa5yr), display: `${x.md.hpa5yr > 0 ? '+' : ''}${x.md.hpa5yr}% home prices, ${MARKET_DATA.meta.hpiYears || 'last 5 yrs'}`, ...SRC.fhfa, kind: 'real' },
+            8: (c, x) => {
+                if (!x.nearby.length) return { score: 0, display: 'No resorts in Nehemiah DB within a 30-min drive', ...SRC.db, kind: 'db' };
+                const w = x.nearby.reduce((s, n) => s + n.w, 0);
+                const adr = x.nearby.reduce((s, n) => s + n.r.adr * n.w, 0) / w;
+                return { score: scaleBy([[150, 0], [1200, 100]], adr), display: `${fmtUsd(adr)} avg ADR, ${x.nearby.length} resort${x.nearby.length > 1 ? 's' : ''} within 30 min`, ...SRC.db, kind: 'db' };
+            },
+            12: (c, x) => {
+                if (!x.nearby.length) return { score: 0, display: 'No resorts in Nehemiah DB within a 30-min drive', ...SRC.db, kind: 'db' };
+                const w = x.nearby.reduce((s, n) => s + n.w, 0);
+                const rp = x.nearby.reduce((s, n) => s + n.r.revpar * n.w, 0) / w;
+                return { score: scaleBy([[100, 0], [900, 100]], rp), display: `${fmtUsd(rp)} avg RevPAR within 30 min`, ...SRC.db, kind: 'db' };
+            },
+            // ---- Demographics ----
+            13: (c, x) => x.md && x.md.countyGrowth != null && { score: percentile('countyGrowth', x.md.countyGrowth), display: `${x.md.countyGrowth > 0 ? '+' : ''}${x.md.countyGrowth}% county population, 2020–24`, ...SRC.popest, kind: 'real' },
+            14: (c, x) => x.md && x.md.medAge != null && { score: Math.max(0, Math.round(100 - Math.abs(x.md.medAge - 45) * 4)), display: `Median age ${x.md.medAge} (peak score at 45)`, ...SRC.acs('B01002'), kind: 'real' },
+            16: (c, x) => x.md && x.md.countyDomMig != null && { score: percentile('countyDomMig', x.md.countyDomMig), display: `${x.md.countyDomMig > 0 ? '+' : ''}${x.md.countyDomMig}% net domestic migration, 2021–24`, ...SRC.popest, kind: 'real' },
+            17: (c, x) => x.md && x.md.pctBachelorsPlus != null && { score: percentile('pctBachelorsPlus', x.md.pctBachelorsPlus), display: `${fmtPct(x.md.pctBachelorsPlus)} of adults hold a bachelor's+`, ...SRC.acs('B15003'), kind: 'real' },
+            18: (c, x) => x.md && x.md.pctWFH != null && { score: percentile('pctWFH', x.md.pctWFH), display: `${fmtPct(x.md.pctWFH)} of workers work from home`, ...SRC.acs('B08301'), kind: 'real' },
+            41: (c, x) => x.md && x.md.pop20mi != null && { score: percentile('pop20mi', x.md.pop20mi), display: `${fmtPop(x.md.pop20mi)} people within 20 miles`, ...SRC.zctaPop, kind: 'real' },
+            // ---- Land & Nature ----
+            20: (c, x) => x.md && x.md.amenScale != null && { score: percentile('amenScale', x.md.amenScale), display: `USDA amenity scale ${x.md.amenScale} (county)`, ...SRC.usda, kind: 'real' },
+            21: (c, x) => x.md && x.md.topo != null && { score: Math.round(x.md.topo / 21 * 100), display: `USGS land-form code ${x.md.topo} of 21 (higher = more relief)`, ...SRC.usda, kind: 'real' },
+            22: (c, x) => x.md && x.md.climateZ != null && { score: percentile('climateZ', x.md.climateZ), display: `Climate amenity z-score ${x.md.climateZ} (winter sun/temp, summer comfort)`, ...SRC.usda, kind: 'real' },
+            23: (c, x) => x.md && x.md.nriRisk != null && { score: percentile('nriRisk', x.md.nriRisk, true), display: `FEMA risk score ${x.md.nriRisk} — ${x.md.nriRating || ''} (lower is better)`, ...SRC.nri, kind: 'real' },
+            24: (c, x) => x.md && x.md.waterPct != null && { score: percentile('waterPct', x.md.waterPct), display: `${fmtPct(x.md.waterPct)} of county area is water`, ...SRC.usda, kind: 'real' },
+            // ---- Access ----
+            25: (c, x) => x.md && x.md.metroMin != null && { score: scaleBy([[60, 100], [120, 80], [150, 65], [180, 50], [240, 25], [300, 5]], x.md.metroMin), display: `${x.md.metroMin} min drive to ${x.md.metroName} (metro 1M+)`, ...SRC.osrmMetro, kind: 'real' },
+            26: (c, x) => x.md && x.md.airportMin != null && { score: scaleBy([[45, 100], [90, 75], [120, 55], [180, 25], [240, 5]], x.md.airportMin), display: `${x.md.airportMin} min drive to ${x.md.airportCode}`, ...SRC.osrmAir, kind: 'real' },
+            43: (c, x) => x.md && x.md.pop140mi != null && { score: percentile('pop140mi', x.md.pop140mi), display: `${fmtPop(x.md.pop140mi)} people within ~140 mi (≈3-hr drive)`, ...SRC.zctaPop, kind: 'real' },
+            44: (c, x) => x.md && x.md.medRent != null && { score: percentile('medRent', x.md.medRent, true), display: `${fmtUsd(x.md.medRent)} median gross rent (lower = easier staff housing)`, ...SRC.acs('B25064'), kind: 'real' },
+            // ---- Market Strength ----
+            29: (c, x) => {
+                const n = x.nearby.reduce((s, r) => s + r.w, 0);
+                return { score: scaleBy([[0, 0], [1, 50], [2, 65], [3, 75], [5, 90], [8, 100]], n), display: x.nearby.length ? `${x.nearby.length} resort${x.nearby.length > 1 ? 's' : ''} within 30 min (proven demand)` : 'No resorts within a 30-min drive', ...SRC.db, kind: 'db' };
+            },
+            45: (c, x) => {
+                const wd = Math.round(x.nearby.reduce((s, r) => s + r.r.weddingsPerYear * r.w, 0));
+                return { score: scaleBy([[0, 0], [300, 100]], wd), display: `~${wd} weddings/yr at resorts within 30 min`, ...SRC.db, kind: 'db' };
+            },
+            47: (c, x) => {
+                const lux = x.nearby.find(n => n.r.adr >= LUXURY_ADR);
+                if (!lux) return { score: 0, display: `No $${LUXURY_ADR}+ ADR resort within a 30-min drive`, ...SRC.db, kind: 'db' };
+                return { score: luxuryProximityScore(lux.min), display: `${lux.r.name} — ${lux.min === 0 ? 'in town' : lux.min + ' min drive' + (lux.est ? ' (est.)' : '')}, ${fmtUsd(lux.r.adr)} ADR`, ...SRC.db, kind: 'db' };
+            }
+        };
 
-            // Estimate based on state/region
-            const majorMetros = {
-                'CA': 2000000, 'NY': 1500000, 'TX': 1200000, 'FL': 800000,
-                'AZ': 600000, 'CO': 400000, 'WA': 500000, 'OR': 350000,
-                'NC': 400000, 'SC': 300000, 'GA': 500000, 'TN': 400000,
-                'HI': 200000, 'MT': 100000, 'WY': 50000, 'VT': 80000,
-                'ME': 150000, 'WI': 250000, 'MN': 200000, 'MI': 300000,
-                'UT': 300000, 'NM': 150000, 'RI': 400000, 'CT': 500000
-            };
-            return majorMetros[state] || 150000;
+        // Evaluate every criterion for a town. Returns { [id]: result | null }.
+        const _evalCache = new Map();
+        function evaluateCity(city) {
+            const key = cityKey(city);
+            if (_evalCache.has(key)) return _evalCache.get(key);
+            const ctx = { md: marketDataFor(city), nearby: nearbyResorts(city) };
+            const out = {};
+            Object.values(nehemiahCriteria).forEach(cat => cat.criteria.forEach(c => {
+                const fn = criterionEvaluators[c.id];
+                const r = fn ? fn(city, ctx) : null;
+                out[c.id] = r && r.score != null ? { ...r, score: Math.max(0, Math.min(100, r.score)) } : null;
+            }));
+            _evalCache.set(key, out);
+            return out;
         }
 
-        // Get resort data for a city
-        function getCityResortData(cityName, state) {
-            const resorts = resortDatabase.filter(r =>
-                r.city.toLowerCase() === cityName.toLowerCase() && r.state === state
-            );
-            if (resorts.length === 0) return null;
-
-            return {
-                count: resorts.length,
-                avgAdr: resorts.reduce((s, r) => s + r.adr, 0) / resorts.length,
-                avgOccupancy: resorts.reduce((s, r) => s + r.occupancy, 0) / resorts.length,
-                avgRevpar: resorts.reduce((s, r) => s + r.revpar, 0) / resorts.length,
-                totalWeddings: resorts.reduce((s, r) => s + r.weddingsPerYear, 0),
-                totalEvents: resorts.reduce((s, r) => s + r.eventsPerYear, 0),
-                maxAdr: Math.max(...resorts.map(r => r.adr)),
-                hasSpa: resorts.some(r => r.hasSpa),
-                hasRestaurant: resorts.some(r => r.hasRestaurant)
-            };
-        }
-
-        // Calculate raw category scores (0-100) for a city
-        function calculateCityCategoryScores(city) {
-            const key = `${city.name}|${city.state}`;
-            const penalty = accessPenalties[key] || 0;
-            const metroPop = getCityMetroPop(city.name, city.state);
-            const resortData = getCityResortData(city.name, city.state);
-
-            // CRITICAL: Cities without resort data are NOT proven resort markets
-            // They should score LOW until we add resort data
-            const hasResortData = resortData !== null;
-
-            // ACCESS SCORE (0-100)
-            // Good access means: close to metro, good roads, no ferry/passes
-            let accessScore = 60;
-            // Metro proximity bonus (moderate - not the main factor)
-            if (metroPop >= 1000000) accessScore += 15;
-            else if (metroPop >= 500000) accessScore += 10;
-            else if (metroPop >= 200000) accessScore += 5;
-            else if (metroPop < 50000) accessScore -= 10;
-            // Apply access penalty (this is the big differentiator)
-            accessScore += penalty;
-            accessScore = Math.max(15, Math.min(95, accessScore));
-
-            // MARKET SCORE (0-100) - THIS IS KEY
-            let marketScore = 30; // Start low - must prove it's a resort market
-            if (hasResortData) {
-                marketScore = 50; // Base for having resort data
-                // Resort count bonus
-                if (resortData.count >= 10) marketScore += 25;
-                else if (resortData.count >= 7) marketScore += 20;
-                else if (resortData.count >= 4) marketScore += 15;
-                else if (resortData.count >= 2) marketScore += 8;
-                else marketScore += 3;
-                // ADR bonus (higher ADR = stronger market)
-                if (resortData.avgAdr >= 1200) marketScore += 15;
-                else if (resortData.avgAdr >= 800) marketScore += 12;
-                else if (resortData.avgAdr >= 500) marketScore += 8;
-                else if (resortData.avgAdr >= 350) marketScore += 4;
-                // Wedding/event activity
-                if (resortData.totalWeddings >= 150) marketScore += 8;
-                else if (resortData.totalWeddings >= 75) marketScore += 5;
-                else if (resortData.totalWeddings >= 30) marketScore += 2;
-            }
-            marketScore = Math.max(20, Math.min(98, marketScore));
-
-            // PROPERTY SCORE (based on ADR/RevPAR as proxy)
-            let propertyScore = 35; // Low default for unproven markets
-            if (hasResortData) {
-                if (resortData.avgRevpar >= 1000) propertyScore = 95;
-                else if (resortData.avgRevpar >= 700) propertyScore = 85;
-                else if (resortData.avgRevpar >= 500) propertyScore = 75;
-                else if (resortData.avgRevpar >= 350) propertyScore = 65;
-                else if (resortData.avgRevpar >= 200) propertyScore = 55;
-                else propertyScore = 45;
-            }
-
-            // WEALTH SCORE (based on max ADR as affluence proxy)
-            let wealthScore = 40; // Low default
-            if (hasResortData) {
-                if (resortData.maxAdr >= 2500) wealthScore = 95;
-                else if (resortData.maxAdr >= 1500) wealthScore = 85;
-                else if (resortData.maxAdr >= 1000) wealthScore = 75;
-                else if (resortData.maxAdr >= 600) wealthScore = 65;
-                else if (resortData.maxAdr >= 400) wealthScore = 55;
-                else wealthScore = 45;
-            }
-
-            // DEMOGRAPHICS SCORE
-            let demographicsScore = 50;
-            // Growth areas get bonus
-            const growthAreas = ['Scottsdale', 'Tucson', 'Austin', 'Nashville', 'Asheville',
-                                 'Bozeman', 'Bend', 'Park City', 'Sedona', 'Whitefish'];
-            if (growthAreas.includes(city.name)) demographicsScore += 15;
-            if (metroPop >= 500000) demographicsScore += 10;
-            else if (metroPop >= 200000) demographicsScore += 5;
-            demographicsScore = Math.max(30, Math.min(90, demographicsScore));
-
-            // LAND & NATURE SCORE
-            let landNatureScore = 50; // Default for generic areas
-            // High nature scores for known beautiful destinations
-            const highNature = ['Sedona', 'Aspen', 'Jackson', 'Big Sur', 'Whitefish', 'Telluride',
-                               'Vail', 'Park City', 'Teton Village', 'Stowe', 'Lake Placid',
-                               'Carmel', 'Monterey', 'Big Sky', 'Tahoe'];
-            const coastalNature = ['Laguna Beach', 'Newport Beach', 'Nantucket', 'Key West',
-                                  'Charleston', 'Savannah', 'Santa Barbara', 'Carmel Valley',
-                                  'Kennebunkport', 'Bar Harbor', 'Maui', 'Kona'];
-            const lakeNature = ['Nisswa', 'Brainerd', 'Door County', 'Lake Geneva',
-                               'Fish Creek', 'Ephraim', 'Mackinac Island'];
-            // Urban areas get LOW nature scores
-            const urbanAreas = ['New York', 'Los Angeles', 'Chicago', 'Houston', 'Phoenix',
-                               'Philadelphia', 'San Antonio', 'Dallas', 'San Jose'];
-
-            if (highNature.includes(city.name)) landNatureScore = 92;
-            else if (coastalNature.includes(city.name)) landNatureScore = 82;
-            else if (lakeNature.includes(city.name)) landNatureScore = 75;
-            else if (urbanAreas.includes(city.name)) landNatureScore = 25;
-            else if (hasResortData) landNatureScore = 65; // Resort markets tend to have nature
-
-            return {
-                wealth: wealthScore,
-                property: propertyScore,
-                demographics: demographicsScore,
-                landNature: landNatureScore,
-                access: accessScore,
-                market: marketScore
-            };
-        }
-
-        // Calculate total score for a city based on current weights
-        function calculateCityTotalScore(city) {
-            const catScores = calculateCityCategoryScores(city);
-
-            let totalWeightedScore = 0;
-            let totalWeight = 0;
-
-            Object.entries(nehemiahCriteria).forEach(([catKey, cat]) => {
-                const catWeight = cat.criteria.reduce((sum, c) => sum + c.weight, 0);
-                const catScore = catScores[catKey] || 50;
-                totalWeightedScore += catScore * catWeight;
-                totalWeight += catWeight;
+        // Weighted average over criteria that HAVE a real source; unsourced ones are skipped.
+        function weightedScore(evals, criteria) {
+            let sum = 0, wt = 0;
+            criteria.forEach(c => {
+                const e = evals[c.id];
+                if (e) { sum += e.score * c.weight; wt += c.weight; }
             });
+            return wt ? Math.round(sum / wt) : null;
+        }
 
-            return Math.round(totalWeightedScore / totalWeight);
+        function calculateCityCategoryScores(city) {
+            const evals = evaluateCity(city);
+            const out = {};
+            Object.entries(nehemiahCriteria).forEach(([k, cat]) => { out[k] = weightedScore(evals, cat.criteria); });
+            return out;
+        }
+
+        function calculateCityTotalScore(city) {
+            const evals = evaluateCity(city);
+            const all = Object.values(nehemiahCriteria).flatMap(cat => cat.criteria);
+            return weightedScore(evals, all) || 0;
         }
 
         // Recalculate ALL city scores and update UI
@@ -6659,7 +6661,8 @@
             { name: "Della Terra Mountain Chateau", city: "Estes Park", state: "CO", rooms: 12, acres: 25, metroPop: 2900000, adr: 425, occupancy: 78, weddingsPerYear: 145, eventsPerYear: 180, hasSpa: false, hasRestaurant: true, revpar: 332 },
             { name: "The Landing at Estes Park", city: "Estes Park", state: "CO", rooms: 24, acres: 4, metroPop: 2900000, adr: 295, occupancy: 75, weddingsPerYear: 35, eventsPerYear: 55, hasSpa: false, hasRestaurant: true, revpar: 221 },
             { name: "Taharaa Mountain Lodge", city: "Estes Park", state: "CO", rooms: 28, acres: 12, metroPop: 2900000, adr: 345, occupancy: 70, weddingsPerYear: 52, eventsPerYear: 85, hasSpa: false, hasRestaurant: true, revpar: 242 },
-            { name: "Devil's Thumb Ranch Resort & Spa", city: "Winter Park", state: "CO", rooms: 115, acres: 6500, metroPop: 2900000, adr: 650, occupancy: 68, weddingsPerYear: 80, eventsPerYear: 150, hasSpa: true, hasRestaurant: true, revpar: 442 },
+            { name: "Devil's Thumb Ranch Resort & Spa", city: "Tabernash", state: "CO", rooms: 115, acres: 6500, metroPop: 2900000, adr: 650, occupancy: 68, weddingsPerYear: 80, eventsPerYear: 150, hasSpa: true, hasRestaurant: true, revpar: 442 },
+            { name: "C Lazy U Ranch", city: "Granby", state: "CO", rooms: 38, acres: 8500, metroPop: 2900000, adr: 1300, occupancy: 60, weddingsPerYear: 15, eventsPerYear: 40, hasSpa: true, hasRestaurant: true, revpar: 780 },
             { name: "Zephyr Mountain Lodge", city: "Winter Park", state: "CO", rooms: 230, acres: 3, metroPop: 2900000, adr: 385, occupancy: 65, weddingsPerYear: 15, eventsPerYear: 40, hasSpa: false, hasRestaurant: false, revpar: 250 },
             { name: "The Vintage Hotel", city: "Winter Park", state: "CO", rooms: 118, acres: 5, metroPop: 2900000, adr: 200, occupancy: 68, weddingsPerYear: 30, eventsPerYear: 90, hasSpa: false, hasRestaurant: true, revpar: 136 },
             { name: "Gravity Haus Winter Park", city: "Winter Park", state: "CO", rooms: 38, acres: 1, metroPop: 2900000, adr: 235, occupancy: 70, weddingsPerYear: 10, eventsPerYear: 25, hasSpa: false, hasRestaurant: true, revpar: 165 },
@@ -7140,61 +7143,24 @@
             updateCompareCityFromMap(location);
         }
 
-        // Simple hash function for deterministic variance
-        function simpleHash(str) {
-            let hash = 0;
-            for (let i = 0; i < str.length; i++) {
-                const char = str.charCodeAt(i);
-                hash = ((hash << 5) - hash) + char;
-                hash = hash & hash;
-            }
-            return Math.abs(hash); // Always return positive for consistent variance
-        }
-
+        // Per-criterion results for the selected location (real data or null = NEED REAL SOURCE)
+        let rawEvals = {};
         function generateRawScores(location) {
-            const baseScore = location.score;
+            rawEvals = evaluateCity(location);
             rawScores = {};
-            const locationKey = `${location.name}-${location.state}`;
-
-            Object.entries(nehemiahCriteria).forEach(([catKey, cat]) => {
-                cat.criteria.forEach(c => {
-                    // Generate a deterministic variance based on location and criteria
-                    const hashKey = `${locationKey}-${c.id}`;
-                    const hash = simpleHash(hashKey);
-                    const variance = ((hash % 30) - 15); // -15 to +15 variance
-                    rawScores[c.id] = Math.min(100, Math.max(0, Math.round(baseScore + variance)));
-                });
-            });
+            Object.entries(rawEvals).forEach(([id, e]) => { rawScores[id] = e ? e.score : null; });
         }
 
         function calculateTotalScore() {
-            let weightedSum = 0;
-            let totalWeight = 0;
-
-            Object.entries(nehemiahCriteria).forEach(([catKey, cat]) => {
-                cat.criteria.forEach(c => {
-                    const score = rawScores[c.id] || 50;
-                    weightedSum += score * c.weight;
-                    totalWeight += c.weight;
-                });
-            });
-
-            return Math.round(weightedSum / totalWeight);
+            return weightedScore(rawEvals, Object.values(nehemiahCriteria).flatMap(cat => cat.criteria)) || 0;
         }
 
         function calculateCategoryScore(catKey) {
-            const cat = nehemiahCriteria[catKey];
-            let weightedSum = 0;
-            let totalWeight = 0;
-
-            cat.criteria.forEach(c => {
-                const score = rawScores[c.id] || 50;
-                weightedSum += score * c.weight;
-                totalWeight += c.weight;
-            });
-
-            return Math.round(weightedSum / totalWeight);
+            return weightedScore(rawEvals, nehemiahCriteria[catKey].criteria);
         }
+
+        const NEED_SOURCE_HTML = '<span class="need-source">NEED REAL SOURCE</span>';
+        function scoreColor(score) { return score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444'; }
 
         function updateScoreDisplay(score) {
             const circle = document.getElementById('bigScoreCircle');
@@ -7234,21 +7200,19 @@
         function updateCategoryDisplay() {
             Object.entries(nehemiahCriteria).forEach(([key, cat]) => {
                 const score = calculateCategoryScore(key);
-                const color = score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444';
-
                 const scoreEl = document.getElementById(`${key}Score`);
-                scoreEl.textContent = score;
-                scoreEl.style.color = color;
+                scoreEl.textContent = score == null ? '--' : score;
+                scoreEl.style.color = score == null ? '#94a3b8' : scoreColor(score);
 
                 // Update details
                 document.getElementById(`${key}Details`).innerHTML = cat.criteria.map(c => {
-                    const cScore = rawScores[c.id] || 50;
-                    const cColor = cScore >= 70 ? '#10b981' : cScore >= 40 ? '#f59e0b' : '#ef4444';
+                    const e = rawEvals[c.id];
                     return `
                         <div class="criteria-item">
                             <span class="criteria-name">${c.name}</span>
                             <span class="criteria-weight">${'★'.repeat(c.weight)}</span>
-                            <span class="criteria-score" style="color: ${cColor}" onclick="openScoreModal(${c.id})">${cScore}</span>
+                            ${e ? `<span class="criteria-score" style="color: ${scoreColor(e.score)}" onclick="openScoreModal(${c.id})">${e.score}</span>`
+                                : `<span class="criteria-score need" onclick="openScoreModal(${c.id})" title="No real data source yet; left out of the score">NEED</span>`}
                         </div>
                     `;
                 }).join('');
@@ -7284,9 +7248,10 @@
                                 <div class="raw-criteria-info">
                                     <h4>${c.name}</h4>
                                     <div class="raw-criteria-desc">${c.desc}</div>
+                                    <div class="raw-criteria-value" id="rawValue_${c.id}"></div>
                                 </div>
-                                <div class="raw-criteria-source">
-                                    <a href="${c.url}" target="_blank">${c.source}</a>
+                                <div class="raw-criteria-source" id="rawSource_${c.id}">
+                                    ${criterionEvaluators[c.id] ? '<span class="src-pending">Select a market</span>' : NEED_SOURCE_HTML + `<div class="src-wanted">Wanted: ${c.source}</div>`}
                                 </div>
                                 <div class="raw-criteria-score" onclick="openScoreModal(${c.id})">
                                     <span class="raw-score-value" id="rawScore_${c.id}">--</span>
@@ -7310,12 +7275,20 @@
         function updateRawDataScores() {
             Object.entries(nehemiahCriteria).forEach(([key, cat]) => {
                 cat.criteria.forEach(c => {
-                    const score = rawScores[c.id] || 50;
+                    const e = rawEvals[c.id];
                     const el = document.getElementById(`rawScore_${c.id}`);
+                    const valEl = document.getElementById(`rawValue_${c.id}`);
+                    const srcEl = document.getElementById(`rawSource_${c.id}`);
                     if (el) {
-                        el.textContent = score;
-                        const color = score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444';
-                        el.style.color = color;
+                        el.textContent = e ? e.score : 'NEED';
+                        el.style.color = e ? scoreColor(e.score) : '#dc2626';
+                        if (el.nextElementSibling) el.nextElementSibling.style.visibility = e ? '' : 'hidden';
+                    }
+                    if (valEl) valEl.textContent = e ? e.display : '';
+                    if (srcEl) {
+                        srcEl.innerHTML = e
+                            ? `<a href="${e.url}" target="_blank" rel="noopener">${e.source}</a>${e.kind === 'db' ? '<div class="src-est">Estimates, not audited</div>' : ''}`
+                            : NEED_SOURCE_HTML + `<div class="src-wanted">Wanted: ${c.source}</div>`;
                     }
                 });
             });
@@ -7432,18 +7405,24 @@
 
             if (!criteria) return;
 
-            const score = rawScores[criteriaId] || 50;
-            const color = score >= 70 ? '#10b981' : score >= 40 ? '#f59e0b' : '#ef4444';
+            const e = rawEvals[criteriaId];
+            const scoreHtml = e
+                ? `<span class="score-detail-value" style="color: ${scoreColor(e.score)}; font-size: 1.5rem;">${e.score}/100</span>`
+                : `<span class="score-detail-value">${NEED_SOURCE_HTML}</span>`;
 
             document.getElementById('scoreModalTitle').textContent = criteria.name;
             document.getElementById('scoreModalContent').innerHTML = `
                 <div class="score-detail-item">
                     <span class="score-detail-label">Current Score</span>
-                    <span class="score-detail-value" style="color: ${color}; font-size: 1.5rem;">${score}/100</span>
+                    ${scoreHtml}
+                </div>
+                <div class="score-detail-item">
+                    <span class="score-detail-label">Value</span>
+                    <span class="score-detail-value" style="font-weight: 400;">${e ? escapeHtml(e.display) : 'No data: left out of this market\'s score'}</span>
                 </div>
                 <div class="score-detail-item">
                     <span class="score-detail-label">Weight</span>
-                    <span class="score-detail-value">${'★'.repeat(criteria.weight)}${'☆'.repeat(5 - criteria.weight)} (${criteria.weight}/5)</span>
+                    <span class="score-detail-value">${criteria.weight}/10</span>
                 </div>
                 <div class="score-detail-item">
                     <span class="score-detail-label">Category</span>
@@ -7451,44 +7430,19 @@
                 </div>
                 <div class="score-detail-item">
                     <span class="score-detail-label">Data Source</span>
-                    <span class="score-detail-value"><a href="${criteria.url}" target="_blank" style="color: #00d4ff;">${criteria.source}</a></span>
+                    <span class="score-detail-value">${e
+                        ? `<a href="${e.url}" target="_blank" rel="noopener" style="color: #00d4ff;">${e.source}</a>${e.kind === 'db' ? ' (estimates)' : ''}`
+                        : `Not connected yet. Wanted: <a href="${criteria.url}" target="_blank" rel="noopener" style="color: #00d4ff;">${criteria.source}</a>`}</span>
                 </div>
                 <div class="score-detail-item">
                     <span class="score-detail-label">Description</span>
                     <span class="score-detail-value" style="font-weight: 400;">${criteria.desc}</span>
                 </div>
-
-                <div class="score-factors">
-                    <h4>Contributing Factors</h4>
-                    ${generateFactors(score)}
-                </div>
+                ${e && e.kind === 'real' && MARKET_DATA.meta.builtAt ? `<div class="score-detail-item"><span class="score-detail-label">Data built</span><span class="score-detail-value" style="font-weight:400;">${MARKET_DATA.meta.builtAt}</span></div>` : ''}
             `;
 
             document.getElementById('scoreModalOverlay').classList.add('active');
             document.getElementById('scoreModal').classList.add('active');
-        }
-
-        function generateFactors(baseScore) {
-            // Deterministic factors based on base score
-            const factors = [
-                { name: 'Regional Average', value: Math.round(baseScore * 0.95) },
-                { name: 'Historical Trend', value: Math.round(baseScore * 0.92) },
-                { name: 'Comparable Markets', value: Math.round(baseScore * 0.98) },
-                { name: 'Growth Potential', value: Math.round(baseScore * 1.05) }
-            ];
-
-            return factors.map(f => {
-                const color = f.value >= 70 ? '#10b981' : f.value >= 40 ? '#f59e0b' : '#ef4444';
-                return `
-                    <div class="factor-bar">
-                        <span class="factor-name">${f.name}</span>
-                        <div class="factor-fill">
-                            <div class="factor-fill-inner" style="width: ${f.value}%; background: ${color};"></div>
-                        </div>
-                        <span style="font-size: 0.85rem; font-weight: 600; color: ${color};">${f.value}</span>
-                    </div>
-                `;
-            }).join('');
         }
 
         function closeScoreModal() {
@@ -8132,8 +8086,8 @@
             { id: 'units_up_to_40', label: 'Ability to build up to 40 units', weight: 1 },
             { id: 'airport_2_5h', label: '2.5 hours to major airport', weight: 1 },
             { id: 'metro_2h', label: '2 hours to major metro (size)', weight: 1 },
-            { id: 'top_30_resort', label: 'Top 30 resort community', weight: 3 },
-            { id: 'existing_resorts_700_adr', label: '1–5 existing resorts over $700 ADR', weight: 3 },
+            { id: 'luxury_resort_20_30min', label: 'Luxury resort ($700+ ADR) within 20–30 min drive', weight: 3 },
+            { id: 'land_below_luxury_market', label: 'Land $/acre well below the nearby luxury market', weight: 3 },
             { id: 'town_20min', label: '20 mins to town with restaurants / tourist / resort area', weight: 1 },
             { id: 'biking_tourist_few_miles', label: 'Within a few miles of biking / tourist area', weight: 1 },
             { id: 'noise_scale', label: 'Noise scale (10 = quiet)', weight: 1 }
@@ -8309,6 +8263,20 @@
                 changed = true;
             }
 
+            // Secondary-market rework: the two 3x "already a luxury town" criteria become
+            // "near a luxury resort" + "cheaper land than that luxury market" (same slot, same weight).
+            const REPLACE = {
+                top_30_resort: { id: 'luxury_resort_20_30min', label: 'Luxury resort ($700+ ADR) within 20–30 min drive', weight: 3 },
+                existing_resorts_700_adr: { id: 'land_below_luxury_market', label: 'Land $/acre well below the nearby luxury market', weight: 3 }
+            };
+            const beforeLen = working.length;
+            working = working.map(c => {
+                const r = REPLACE[c.id];
+                if (r && !working.some(x => x.id === r.id)) { changed = true; return { ...r }; }
+                return c;
+            }).filter(c => !REPLACE[c.id]);
+            if (working.length !== beforeLen) changed = true;
+
             // Backfill missing weights using defaults; unknown ids default to 1x
             const defaultMap = Object.fromEntries(DEFAULT_ANALYZER_CRITERIA.map(c => [c.id, c]));
             for (const c of working) {
@@ -8383,10 +8351,32 @@
                         <input type="range" min="0" max="10" step="1" value="${v}" oninput="updateAnalyzerScore('${c.id}', this.value)">
                         <div class="crit-score" id="critScore-${c.id}">${v} / 10</div>
                         <button class="crit-remove" title="Remove criterion" onclick="removeAnalyzerCriterion('${c.id}')">×</button>
+                        ${c.id === 'luxury_resort_20_30min' ? analyzerLuxuryHintHtml() : ''}
                     </div>
                 `;
             }).join('');
             updateAnalyzerLiveScore();
+        }
+
+        // Suggested 0-10 for "Luxury resort within 20-30 min", from the property's town:
+        // 10 within 20 min, sliding to 6 at 30 min, 0 beyond 30 min.
+        function analyzerLuxurySuggestion() {
+            const el = document.getElementById('analyzerPropTown');
+            const t = parseTownValue((el && el.value || '').trim());
+            if (!t.name) return null;
+            const city = usCities.find(c => c.name.toLowerCase() === t.name.toLowerCase() && (!t.state || c.state === t.state));
+            if (!city) return { msg: `"${t.name}" isn't in the market list, so drive time can't be checked.` };
+            const lux = nearbyResorts(city).find(n => n.r.adr >= LUXURY_ADR);
+            if (!lux) return { score: 0, msg: `No $${LUXURY_ADR}+ ADR resort in the database within a 30-min drive of ${city.name}, ${city.state}.` };
+            const score = lux.min <= FULL_CREDIT_MIN ? 10 : Math.round(10 - 0.4 * (lux.min - FULL_CREDIT_MIN));
+            return { score, msg: `Nearest: ${lux.r.name} (${lux.r.city}), ${lux.min === 0 ? 'in town' : lux.min + ' min' + (lux.est ? ' est.' : ' by road')}, ${fmtUsd(lux.r.adr)} ADR.` };
+        }
+        function analyzerLuxuryHintHtml() {
+            const sug = analyzerLuxurySuggestion();
+            if (!sug) return '<div class="crit-hint">Set the Town / market above to check drive time to the nearest luxury resort.</div>';
+            const btn = sug.score != null && Number(analyzerScores['luxury_resort_20_30min'] || 0) !== sug.score
+                ? ` <button type="button" class="crit-hint-btn" onclick="updateAnalyzerScore('luxury_resort_20_30min', ${sug.score}); renderAnalyzerCriteria();">Use ${sug.score}/10</button>` : '';
+            return `<div class="crit-hint">${escapeHtml(sug.msg)}${sug.score != null ? ` Suggested: <b>${sug.score}/10</b>.` : ''}${btn}</div>`;
         }
 
         function startAnalyzerLabelEdit(cid) {
