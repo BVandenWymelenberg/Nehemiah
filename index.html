@@ -2642,6 +2642,22 @@
             display: none;
         }
         .app-wrapper.locked { display: none; }
+
+        /* ---- Tier A / Tier B toggle ---- */
+        .tier-toggle { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff; }
+        .tier-toggle button { border: none; background: transparent; padding: 6px 14px; font-size: 0.8rem; font-weight: 600; color: #475569; cursor: pointer; }
+        .tier-toggle button + button { border-left: 1px solid #cbd5e1; }
+        .tier-toggle button.active { background: #b8860b; color: #fff; }
+        .tier-toggle-block { padding: 12px 16px; border-bottom: 1px solid rgba(148,163,184,0.25); }
+        .tier-toggle-title { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin-bottom: 6px; }
+        .tier-desc { font-size: 0.75rem; color: #64748b; margin-top: 6px; line-height: 1.35; }
+        .data-kind-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.75rem; color: #475569; }
+        .data-kind-legend span { display: inline-flex; align-items: center; gap: 6px; }
+        .dk { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+        .dk-real { background: #10b981; }
+        .dk-db { background: #f59e0b; }
+        .dk-need { background: #dc2626; }
+        .src-real { font-size: 0.7rem; color: #10b981; margin-top: 2px; }
     </style>
 </head>
 <body>
@@ -2667,7 +2683,8 @@
         <div class="nav-tab" onclick="switchTab('gis')">GIS DATA</div>
         <div class="nav-tab" onclick="switchTab('favorites')">★ FAVORITES <span id="favCountBadge" style="background:#f59e0b;color:#fff;border-radius:10px;padding:0 6px;font-size:0.7rem;margin-left:4px;display:none;">0</span></div>
         <div class="nav-tab" onclick="switchTab('rawData')">RAW DATA</div>
-        <div class="nav-tab" onclick="switchTab('rankings')">MARKET RANKINGS</div>
+        <div class="nav-tab" onclick="openRankings('A')">MARKET RANKINGS&nbsp;·&nbsp;TIER&nbsp;A</div>
+        <div class="nav-tab" onclick="openRankings('B')">MARKET RANKINGS&nbsp;·&nbsp;TIER&nbsp;B</div>
         <div class="nav-tab analyzer-tab" onclick="switchTab('analyzer')">Property Analyzer</div>
     </nav>
 
@@ -2720,8 +2737,13 @@
                         <button class="analyze-btn" onclick="analyzeLocation()">Analyze</button>
                     </div>
 
+                    <div class="tier-toggle-block">
+                        <div class="tier-toggle-title">Score markets as</div>
+                        <div class="tier-toggle"><button type="button" data-tier="A" class="active" onclick="setScoringTier('A')">Tier A</button><button type="button" data-tier="B" onclick="setScoringTier('B')">Tier B</button></div>
+                        <div class="tier-desc" id="tierDescription">Top resort markets: wealth, luxury resorts nearby, ADR and RevPAR.</div>
+                    </div>
                     <div class="hot-markets">
-                        <div class="section-title">🔥 Ranked Resort Markets</div>
+                        <div class="section-title">🔥 Ranked Resort Markets · <span class="tier-label">Tier A · Resort Markets</span></div>
                         <div class="hot-markets-scroll" id="hotMarketsList"></div>
                     </div>
                 </div>
@@ -2729,7 +2751,7 @@
                 <div class="map-container">
                     <div id="map"></div>
                     <div class="map-legend">
-                        <div class="legend-title">Nehemiah Score</div>
+                        <div class="legend-title">Nehemiah Score · <span class="tier-label">Tier A · Resort Markets</span></div>
                         <div class="legend-scale">
                             <div style="flex:1; background: #ef4444;"></div>
                             <div style="flex:1; background: #f59e0b;"></div>
@@ -2891,8 +2913,16 @@
             </div>
             <div class="raw-data-header">
                 <div>
-                    <h2>Raw Scoring Data</h2>
+                    <h2>Raw Scoring Data · <span class="tier-label">Tier A · Resort Markets</span></h2>
                     <p style="color: #64748b; margin-top: 5px;">Click stars (1-10) to adjust weights • Higher = more important • Scores recalculate automatically</p>
+                    <div style="display:flex; align-items:center; gap:14px; margin-top:10px; flex-wrap:wrap;">
+                        <div class="tier-toggle"><button type="button" data-tier="A" class="active" onclick="setScoringTier('A')">Tier A</button><button type="button" data-tier="B" onclick="setScoringTier('B')">Tier B</button></div>
+                        <div class="data-kind-legend">
+                            <span><i class="dk dk-real"></i>Real data (public source, linked)</span>
+                            <span><i class="dk dk-db"></i>Estimate (Nehemiah resort DB, not audited)</span>
+                            <span><i class="dk dk-need"></i>NEED REAL SOURCE (left out of the score)</span>
+                        </div>
+                    </div>
                 </div>
                 <div class="total-weight-display">
                     <div class="total-weight-label">Total Weight</div>
@@ -2909,8 +2939,9 @@
         <div id="rankingsTab" class="tab-content">
             <div class="rankings-header">
                 <div>
-                    <h2>Market Rankings</h2>
-                    <p style="color: #64748b; margin-top: 5px;">All 1,491 resort markets ranked by Nehemiah Score • Updates in real-time when weights change</p>
+                    <h2>Market Rankings · <span class="tier-label">Tier A · Resort Markets</span></h2>
+                    <p style="color: #64748b; margin-top: 5px;">All resort markets ranked by Nehemiah Score • Updates in real-time when weights change</p>
+                    <div style="margin-top:10px;"><div class="tier-toggle"><button type="button" data-tier="A" class="active" onclick="setScoringTier('A')">Tier A</button><button type="button" data-tier="B" onclick="setScoringTier('B')">Tier B</button></div></div>
                 </div>
                 <div class="rankings-stats">
                     <div class="rankings-stat">
@@ -2942,7 +2973,7 @@
                             <th class="market-col">Market</th>
                             <th class="agent-col">Agent</th>
                             <th class="score-col">Score</th>
-                            <th class="tier-col">Tier</th>
+                            <th class="tier-col">Grade</th>
                         </tr>
                     </thead>
                     <tbody id="rankingsTableBody">
@@ -3464,7 +3495,7 @@
     <script src="data/market-data.js"></script>
     <script>
         // ============ 42 NEHEMIAH CRITERIA WITH FULL DATA ============
-        const nehemiahCriteria = {
+        const tierACriteria = {
             wealth: {
                 name: 'Wealth',
                 icon: '💰',
@@ -3554,6 +3585,75 @@
                     { id: 47, name: "Luxury resort within 20–30 min", desc: "A $700+ ADR resort within a 20-min drive (full credit), sliding to 60% at 30 min; nothing beyond 30 min", source: "Nehemiah resort DB + OSRM road drive times", url: "#", weight: 10 }
                 ]
             }
+        };
+
+
+        // ============ TIER B: DRIVE-TO EVENT MARKETS (Nisswa model) ============
+        // Towns like Nisswa: big metro within a drive, local leisure travel,
+        // weddings and a real town. No luxury-resort, competitor, power,
+        // zoning or yield scoring here on purpose.
+        const tierBCriteria = {
+            driveTo: {
+                name: 'Drive-To Demand',
+                icon: '🚗',
+                color: '#3b82f6',
+                criteria: [
+                    { id: 101, name: "Major metro size", desc: "Population of the nearest 1M+ metro by road, discounted past a 2.5-hr drive (full credit to 150 min, none past 240). This is what fills weddings and corporate events.", source: "US Census Vintage 2024 MSA estimates + OSRM road drive time", url: "https://www.census.gov/data/datasets/time-series/demo/popest/2020s-total-metro-and-micro-statistical-areas.html", weight: 10 },
+                    { id: 102, name: "Getaway drive time", desc: "Road minutes to the nearest 1M+ metro. Full credit from 75 min to 2.5 hrs (far enough to stay the night, close enough to drive). Under an hour reads as a suburb; past 3 hrs the drive gets hard.", source: "OSRM road drive time; Census metro areas 1M+", url: "https://project-osrm.org/", weight: 10 },
+                    { id: 103, name: "Regional population (~3-hr drive)", desc: "People within ~140 miles. Catches a bigger metro that isn't the nearest one (e.g. Chicago for southern Wisconsin).", source: "US Census ACS 2020–24 population by ZCTA (radius sum)", url: "https://www.census.gov/programs-surveys/acs/data/summary-file.html", weight: 5 }
+                ]
+            },
+            flyIn: {
+                name: 'Fly-In Access',
+                icon: '✈️',
+                color: '#06b6d4',
+                criteria: [
+                    { id: 104, name: "Major airport drive time", desc: "Road minutes to the nearest large commercial airport (100 at 1 hr, 70 at 2.5 hrs, 0 at 4 hrs)", source: "OSRM road drive time; OurAirports large airports", url: "https://ourairports.com/data/", weight: 6 }
+                ]
+            },
+            leisure: {
+                name: 'Local Leisure Travel',
+                icon: '🌲',
+                color: '#10b981',
+                criteria: [
+                    { id: 105, name: "Second-home / cabin culture", desc: "Share of homes that are seasonal. Shows people from the metro already travel here.", source: "US Census — Vacancy Status (B25004)", url: "https://data.census.gov", weight: 7 },
+                    { id: 106, name: "Lakes & water", desc: "Share of county area that is water", source: "USDA ERS Natural Amenities Scale (county)", url: "https://www.ers.usda.gov/data-products/natural-amenities-scale", weight: 5 },
+                    { id: 107, name: "Natural amenities", desc: "Climate, terrain and water combined (county)", source: "USDA ERS Natural Amenities Scale (county)", url: "https://www.ers.usda.gov/data-products/natural-amenities-scale", weight: 4 }
+                ]
+            },
+            townEvents: {
+                name: 'Town & Events',
+                icon: '💒',
+                color: '#ec4899',
+                criteria: [
+                    { id: 108, name: "Wedding/event market", desc: "Weddings per year at resorts in the Nehemiah DB within a 30-min drive. Left out of the score where the DB has no resorts nearby.", source: "Wedding venue counts and site fees (The Knot / Zola)", url: "https://www.theknot.com", weight: 8 },
+                    { id: 110, name: "Town size (proxy for restaurants & vendors)", desc: "ZIP-area population. 3K–25K people is the sweet spot: big enough for restaurants, vendors and staff, small enough to feel like a getaway. A stand-in until restaurant counts are connected.", source: "US Census ACS 2020–24 population (ZCTA)", url: "https://www.census.gov/programs-surveys/acs/data/summary-file.html", weight: 6 },
+                    { id: 109, name: "Restaurants & main street", desc: "Restaurants and a walkable downtown within 10 minutes", source: "Google Places / Yelp Fusion API", url: "https://www.yelp.com/developers", weight: 6 }
+                ]
+            }
+        };
+
+        // Active scoring tier. Every view (map, rankings, raw data) reads nehemiahCriteria.
+        let scoringTier = 'A';
+        let nehemiahCriteria = tierACriteria;
+
+        // US Census Vintage 2024 population estimates (July 1, 2024) for every 1M+ MSA
+        // that appears as a nearest metro in market-data.js.
+        const METRO_POP_2024 = {
+            'Atlanta, GA': 6411149, 'Austin, TX': 2550637, 'Baltimore, MD': 2859024, 'Birmingham, AL': 1192583,
+            'Boston, MA': 5025517, 'Buffalo, NY': 1160172, 'Charlotte, NC': 2883370, 'Chicago, IL': 9408576,
+            'Cincinnati, OH': 2302815, 'Cleveland, OH': 2171877, 'Columbus, OH': 2225377, 'Dallas, TX': 8344032,
+            'Denver, CO': 3052498, 'Detroit, MI': 4400578, 'Fresno, CA': 1189557, 'Grand Rapids, MI': 1178826,
+            'Hartford, CT': 1169048, 'Houston, TX': 7796182, 'Indianapolis, IN': 2174833, 'Jacksonville, FL': 1760548,
+            'Kansas City, MO': 2253579, 'Las Vegas, NV': 2398871, 'Los Angeles, CA': 12927614, 'Louisville, KY': 1394234,
+            'Memphis, TN': 1339345, 'Miami, FL': 6457988, 'Milwaukee, WI': 1574452, 'Minneapolis, MN': 3757952,
+            'Nashville, TN': 2150553, 'New York, NY': 19940274, 'Oklahoma City, OK': 1497821, 'Omaha, NE': 1001010,
+            'Orlando, FL': 2940513, 'Philadelphia, PA': 6330422, 'Phoenix, AZ': 5186958, 'Pittsburgh, PA': 2429917,
+            'Portland, OR': 2537904, 'Providence, RI': 1700901, 'Raleigh, NC': 1562009, 'Richmond, VA': 1370165,
+            'Riverside, CA': 4744214, 'Rochester, NY': 1057218, 'Sacramento, CA': 2463127, 'St. Louis, MO': 2811927,
+            'Salt Lake City, UT': 1300762, 'San Antonio, TX': 2763006, 'San Diego, CA': 3298799, 'San Francisco, CA': 4648486,
+            'San Jose, CA': 1995484, 'Seattle, WA': 4145494, 'Tampa, FL': 3424560, 'Tucson, AZ': 1080149,
+            'Tulsa, OK': 1059803, 'Virginia Beach, VA': 1794278, 'Washington, DC': 6436489
         };
 
         // ============ REAL-DATA SCORING ENGINE ============
@@ -3670,7 +3770,8 @@
             osrmMetro: { source: 'OSRM road drive time; Census metro areas 1M+', url: 'https://project-osrm.org/' },
             osrmAir: { source: 'OSRM road drive time; OurAirports large airports', url: 'https://ourairports.com/data/' },
             zctaPop: { source: 'US Census ACS 2020–24 population by ZCTA (radius sum)', url: 'https://www.census.gov/programs-surveys/acs/data/summary-file.html' },
-            db: { source: 'Nehemiah resort database (researched estimates)', url: '#' }
+            db: { source: 'Nehemiah resort database (researched estimates)', url: '#' },
+            metroPop: { source: 'US Census Vintage 2024 MSA estimates + OSRM road drive time', url: 'https://www.census.gov/data/datasets/time-series/demo/popest/2020s-total-metro-and-micro-statistical-areas.html' }
         };
 
         // Evaluators: (city, ctx) -> { score 0-100, display, source, url, kind } | null
@@ -3726,13 +3827,34 @@
                 const lux = x.nearby.find(n => n.r.adr >= LUXURY_ADR);
                 if (!lux) return { score: 0, display: `No $${LUXURY_ADR}+ ADR resort within a 30-min drive`, ...SRC.db, kind: 'db' };
                 return { score: luxuryProximityScore(lux.min), display: `${lux.r.name} — ${lux.min === 0 ? 'in town' : lux.min + ' min drive' + (lux.est ? ' (est.)' : '')}, ${fmtUsd(lux.r.adr)} ADR`, ...SRC.db, kind: 'db' };
+            },
+            // ---- Tier B (drive-to event markets) ----
+            101: (c, x) => {
+                if (!x.md || x.md.metroMin == null || !x.md.metroName) return null;
+                const pop = METRO_POP_2024[x.md.metroName];
+                if (!pop) return null;
+                const size = scaleBy([[1e6, 35], [1.5e6, 50], [2.5e6, 70], [4e6, 85], [6e6, 95], [9e6, 100]], pop);
+                const reach = scaleBy([[150, 100], [180, 75], [210, 40], [240, 0]], x.md.metroMin) / 100;
+                return { score: Math.round(size * reach), display: `${x.md.metroName} metro, ${fmtPop(pop)} people, ${x.md.metroMin} min drive`, ...SRC.metroPop, kind: 'real' };
+            },
+            102: (c, x) => x.md && x.md.metroMin != null && { score: scaleBy([[30, 0], [45, 30], [60, 60], [75, 90], [90, 100], [150, 100], [180, 80], [240, 25], [300, 0]], x.md.metroMin), display: `${x.md.metroMin} min drive to ${x.md.metroName} (metro 1M+)${x.md.metroMin < 60 ? ' — suburb distance' : ''}`, ...SRC.osrmMetro, kind: 'real' },
+            103: (c, x) => x.md && x.md.pop140mi != null && { score: percentile('pop140mi', x.md.pop140mi), display: `${fmtPop(x.md.pop140mi)} people within ~140 mi (≈3-hr drive)`, ...SRC.zctaPop, kind: 'real' },
+            104: (c, x) => x.md && x.md.airportMin != null && { score: scaleBy([[60, 100], [150, 70], [180, 45], [240, 0]], x.md.airportMin), display: `${x.md.airportMin} min drive to ${x.md.airportCode}`, ...SRC.osrmAir, kind: 'real' },
+            105: (c, x) => x.md && x.md.pctSeasonal != null && { score: percentile('pctSeasonal', x.md.pctSeasonal), display: `${fmtPct(x.md.pctSeasonal)} of homes are seasonal / second homes`, ...SRC.acs('B25004'), kind: 'real' },
+            106: (c, x) => x.md && x.md.waterPct != null && { score: percentile('waterPct', x.md.waterPct), display: `${fmtPct(x.md.waterPct)} of county area is water`, ...SRC.usda, kind: 'real' },
+            107: (c, x) => x.md && x.md.amenScale != null && { score: percentile('amenScale', x.md.amenScale), display: `USDA amenity scale ${x.md.amenScale} (county)`, ...SRC.usda, kind: 'real' },
+            110: (c, x) => x.md && x.md.population != null && { score: scaleBy([[200, 0], [1000, 30], [3000, 90], [5000, 100], [25000, 100], [60000, 55], [150000, 10]], x.md.population), display: `${fmtPop(x.md.population)} people in the ${x.md.zcta || ''} ZIP area`, ...SRC.acs('B01003'), kind: 'real' },
+            108: (c, x) => {
+                if (!x.nearby.length) return null;
+                const wd = Math.round(x.nearby.reduce((s, r) => s + r.r.weddingsPerYear * r.w, 0));
+                return { score: scaleBy([[0, 0], [150, 70], [300, 100]], wd), display: `~${wd} weddings/yr at ${x.nearby.length} resort${x.nearby.length > 1 ? 's' : ''} within 30 min (DB estimate)`, ...SRC.db, kind: 'db' };
             }
         };
 
         // Evaluate every criterion for a town. Returns { [id]: result | null }.
         const _evalCache = new Map();
         function evaluateCity(city) {
-            const key = cityKey(city);
+            const key = scoringTier + ':' + cityKey(city);
             if (_evalCache.has(key)) return _evalCache.get(key);
             const ctx = { md: marketDataFor(city), nearby: nearbyResorts(city) };
             const out = {};
@@ -3792,6 +3914,60 @@
 
             const elapsed = (performance.now() - startTime).toFixed(0);
             console.log(`Recalculated all scores in ${elapsed}ms`);
+        }
+
+        // ============ TIER A / TIER B TOGGLE ============
+        function setScoringTier(tier) {
+            if (tier !== 'A' && tier !== 'B') return;
+            const changed = tier !== scoringTier;
+            scoringTier = tier;
+            nehemiahCriteria = tier === 'B' ? tierBCriteria : tierACriteria;
+            syncTierToggles();
+            if (!changed) return;
+            recalculateAllCityScores();
+            refreshMapMarkersForTier();
+            renderCategoryScores();
+            renderRawDataTab();
+            updateTotalWeightDisplay();
+            if (currentLocation) {
+                generateRawScores(currentLocation);
+                const s = calculateCityTotalScore(currentLocation);
+                currentLocation.score = s;
+                updateScoreDisplay(s);
+                updateCategoryDisplay();
+                updateRawDataScores();
+                const rank = hotMarkets.findIndex(m => m.name === currentLocation.name && m.state === currentLocation.state) + 1;
+                const rankEl = document.getElementById('locationRank');
+                if (rankEl) rankEl.innerHTML = rank > 0 ? `Ranked <span class="location-rank-number">#${rank}</span> <span class="location-rank-total">of ${hotMarkets.length.toLocaleString()} markets</span>` : '';
+            }
+        }
+
+        function syncTierToggles() {
+            document.querySelectorAll('.tier-toggle button').forEach(b => b.classList.toggle('active', b.dataset.tier === scoringTier));
+            const label = scoringTier === 'B' ? 'Tier B · Drive-To Event Markets' : 'Tier A · Resort Markets';
+            document.querySelectorAll('.tier-label').forEach(el => { el.textContent = label; });
+            const desc = document.getElementById('tierDescription');
+            if (desc) desc.textContent = scoringTier === 'B'
+                ? 'Towns like Nisswa: a big metro within a drive, local leisure travel, weddings and a real town.'
+                : 'Top resort markets: wealth, luxury resorts nearby, ADR and RevPAR.';
+        }
+
+        // Clear map markers and show the top 15 markets for the active tier
+        function refreshMapMarkersForTier() {
+            if (typeof map === 'undefined' || !map) return;
+            markers.forEach(m => map.removeLayer(m.marker));
+            markers = [];
+            hotMarkets.slice(0, 15).forEach(m => addMarker(m));
+            if (currentLocation && !hasMarker(currentLocation)) {
+                const c = usCities.find(u => u.name === currentLocation.name && u.state === currentLocation.state);
+                addMarker(c || currentLocation);
+            }
+        }
+
+        function openRankings(tier) {
+            setScoringTier(tier);
+            switchTab('rankings');
+            populateRankingsTable();
         }
 
         // Update hot markets list
@@ -7287,7 +7463,7 @@
                     if (valEl) valEl.textContent = e ? e.display : '';
                     if (srcEl) {
                         srcEl.innerHTML = e
-                            ? `<a href="${e.url}" target="_blank" rel="noopener">${e.source}</a>${e.kind === 'db' ? '<div class="src-est">Estimates, not audited</div>' : ''}`
+                            ? `<span class="dk ${e.kind === 'db' ? 'dk-db' : 'dk-real'}" title="${e.kind === 'db' ? 'Estimate' : 'Real data'}"></span><a href="${e.url}" target="_blank" rel="noopener">${e.source}</a>${e.kind === 'db' ? '<div class="src-est">Estimates, not audited</div>' : '<div class="src-real">Real data</div>'}`
                             : NEED_SOURCE_HTML + `<div class="src-wanted">Wanted: ${c.source}</div>`;
                     }
                 });
