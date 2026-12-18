@@ -8419,9 +8419,47 @@
             } else if (analyzerTemplate) {
                 localStorage.setItem('nehemiah-analyzer-template', JSON.stringify(analyzerTemplate));
             }
+            // Retired criteria: strip them from every saved property and rescore.
+            if (stripRetiredCriteriaFromProperties()) {
+                localStorage.setItem('nehemiah-ranked-properties', JSON.stringify(rankedProperties));
+                try {
+                    await fetch('/api/ranked-properties', {
+                        method: 'PUT',
+                        headers: nhAuthHeaders({ 'Content-Type': 'application/json' }),
+                        body: JSON.stringify({ ranked: rankedProperties, template: analyzerTemplate })
+                    });
+                } catch (e) { console.warn('Retired-criteria upload failed:', e); }
+            }
             // Ensure every property has a stable `order` (defaults to highest-score-first).
             normalizeRankedOrder();
             renderRankedProperties();
+        }
+
+        // "Top 30 resort community" (and its older "Top 50" form) is no longer scored.
+        const RETIRED_ANALYZER_CRITERIA = ['top_30_resort', 'top_50_resort'];
+
+        function percentFromCriteria(criteria, scores) {
+            let total = 0, max = 0;
+            for (const c of criteria) {
+                const w = normalizeWeight(c.weight);
+                const v = Math.max(0, Math.min(10, Number((scores || {})[c.id]) || 0));
+                total += v * w;
+                max += 10 * w;
+            }
+            return max === 0 ? 0 : Math.round((total / max) * 100);
+        }
+
+        function stripRetiredCriteriaFromProperties() {
+            let changed = false;
+            for (const p of Object.values(rankedProperties)) {
+                if (!p || !Array.isArray(p.criteria)) continue;
+                if (!p.criteria.some(c => RETIRED_ANALYZER_CRITERIA.includes(c.id))) continue;
+                p.criteria = p.criteria.filter(c => !RETIRED_ANALYZER_CRITERIA.includes(c.id));
+                if (p.scores) RETIRED_ANALYZER_CRITERIA.forEach(id => { delete p.scores[id]; });
+                p.percent = percentFromCriteria(p.criteria, p.scores);
+                changed = true;
+            }
+            return changed;
         }
 
         function migrateAnalyzerTemplate(tpl) {
