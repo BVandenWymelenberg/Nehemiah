@@ -3250,8 +3250,9 @@
                                 <strong>Google Drive folder</strong>
                                 <a id="analyzerDriveOpen2" class="analyzer-drive-open" href="#" target="_blank" rel="noopener">📂 Open in Drive ↗</a>
                             </div>
-                            <iframe id="analyzerDriveFrame" class="nh-drive-frame" title="Google Drive folder contents" loading="lazy"></iframe>
-                            <div class="nh-hint">If the list is blank, you may need to be signed in to Google in this browser or share the folder with your account — the Open button always works.</div>
+                            <div id="analyzerDriveStatus" class="nh-drive-status"></div>
+                            <div id="analyzerDriveFiles" class="nh-drive-files"></div>
+                            <iframe id="analyzerDriveFrame" class="nh-drive-frame" title="Google Drive folder contents" loading="lazy" style="display:none;"></iframe>
                         </div>
                     </div>
                 </div>
@@ -8734,7 +8735,7 @@
                 ov.__briefData = data;
                 nhBriefSetProvenance(ov, data);
                 bodyEl.innerHTML = nhRenderMarkdown(data.summary) + nhBriefSourcesHtml(data.sources) +
-                    '<div class="nhab-note">AI-generated from your property data'+(data.compsSource==='uploaded'?' and uploaded comps':' and live web search')+'. Verify figures against source records before committing.</div>';
+                    '<div class="nhab-note">AI-generated from your property data'+(data.driveFiles&&data.driveFiles.length?(', '+data.driveFiles.length+' Google Drive file'+(data.driveFiles.length===1?'':'s')):'')+(data.compsSource==='uploaded'?' and uploaded comps':' and live web search')+'. Verify figures against source records before committing.'+(data.driveError?'<br>⚠️ '+nhEsc(data.driveError):'')+'</div>';
                 bodyEl.scrollTop = 0;
                 var cp = ov.querySelector('#nhabCopy'); if (cp) cp.disabled = false;
                 var pd = ov.querySelector('#nhabPdf'); if (pd) pd.disabled = false;
@@ -9666,6 +9667,47 @@
                 const src = fid ? 'https://drive.google.com/embeddedfolderview?id=' + encodeURIComponent(fid) + '#list' : '';
                 if (frame.dataset.src !== src) { frame.dataset.src = src; if (src) frame.src = src; else frame.removeAttribute('src'); }
             }
+            clearTimeout(driveLoadTimer);
+            driveLoadTimer = setTimeout(() => loadAnalyzerDriveFiles(url), 400);
+        }
+
+        // Ask the server which files in the Drive folder Nehemiah can read (these feed the Executive Summary).
+        let driveLoadTimer = null, driveLoadSeq = 0;
+        async function loadAnalyzerDriveFiles(url) {
+            const seq = ++driveLoadSeq;
+            const status = document.getElementById('analyzerDriveStatus');
+            const list = document.getElementById('analyzerDriveFiles');
+            const frame = document.getElementById('analyzerDriveFrame');
+            if (!status || !list) return;
+            list.innerHTML = '';
+            if (!driveFolderId(url)) { status.textContent = ''; return; }
+            status.className = 'nh-drive-status';
+            status.textContent = 'Checking the folder…';
+            const showFrame = on => { if (frame) frame.style.display = on ? '' : 'none'; };
+            let data = {};
+            try {
+                let tok = '';
+                try { tok = (typeof nehemiahToken === 'string' && nehemiahToken) || ''; } catch (e) {}
+                try { tok = tok || sessionStorage.getItem('nehemiah-token') || ''; } catch (e) {}
+                const r = await fetch('/api/drive?folder=' + encodeURIComponent(url), { headers: tok ? { Authorization: 'Bearer ' + tok } : {} });
+                data = r.ok ? await r.json() : { ok: false, message: r.status === 401 ? 'Log in again to read the Drive folder.' : 'Drive service error (' + r.status + ').' };
+            } catch (e) { data = { ok: false, message: 'Could not reach the Drive service.' }; }
+            if (seq !== driveLoadSeq) return;
+            if (!data.ok) {
+                status.className = 'nh-drive-status warn';
+                status.textContent = (data.message || 'Could not read this folder.') + ' The Executive Summary won\'t include these files until this is fixed.';
+                showFrame(true);
+                return;
+            }
+            showFrame(false);
+            const files = data.files || [];
+            const readable = files.filter(f => f.readable).length;
+            status.className = 'nh-drive-status ok';
+            status.textContent = files.length
+                ? `✓ Connected — ${readable} of ${files.length} file${files.length === 1 ? '' : 's'} will be read into the Executive Summary.`
+                : '✓ Connected — the folder is empty so far.';
+            list.innerHTML = files.map(f => `<a class="nh-drive-file${f.readable ? '' : ' muted'}" href="${nhEsc(f.url || url)}" target="_blank" rel="noopener" title="${f.readable ? 'Read by the Executive Summary' : 'Not read (photo, video or unsupported type)'}">
+                    <span>${f.readable ? '📄' : '🖼️'}</span><span class="nm">${nhEsc(f.name)}</span>${f.readable ? '<span class="tag">read</span>' : ''}</a>`).join('');
         }
 
         function renderAnalyzerFiles() {
@@ -9866,6 +9908,15 @@
     .analyzer-drive-open.disabled { border-color: #e2e8f0; background: #f8fafc; color: #94a3b8; pointer-events: none; }
     .nh-drive-section { margin-top: 16px; }
     .nh-drive-frame { width: 100%; height: 320px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+    .nh-drive-status { font-size: 0.82rem; color: #64748b; margin: 4px 0 8px; }
+    .nh-drive-status.ok { color: #047857; }
+    .nh-drive-status.warn { color: #b45309; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; }
+    .nh-drive-files { display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow: auto; }
+    .nh-drive-file { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 8px; color: #0f172a; text-decoration: none; font-size: 0.84rem; }
+    .nh-drive-file:hover { background: #f8fafc; }
+    .nh-drive-file.muted { color: #94a3b8; }
+    .nh-drive-file .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nh-drive-file .tag { font-size: 0.7rem; font-weight: 700; color: #0e7490; background: #ecfeff; border-radius: 6px; padding: 2px 6px; }
     .analyzer-details-grid label { font-size: 0.72rem; font-weight: 600; color: #64748b; }
     .analyzer-details-grid input, .analyzer-details-grid select { padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.86rem; font-family: inherit; }
     @media (max-width: 640px) { .analyzer-details-grid { grid-template-columns: 1fr 1fr; } }

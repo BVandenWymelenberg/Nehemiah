@@ -1,5 +1,6 @@
 import { get } from '@vercel/blob';
 import crypto from 'node:crypto';
+import { driveConfig, folderIdFromUrl, listDriveFiles, asExtractable, isReadable, downloadDriveFile, driveErrorMessage } from './_gdrive.js';
 
 const BLOB_PATH = 'nehemiah/ranked-properties.json';
 const MAX_DOC_CHARS = 60000;        // cap extracted document text fed to the model
@@ -29,6 +30,16 @@ async function blobBuffer(pathname) {
   return Buffer.from(await new Response(r.stream).arrayBuffer());
 }
 
+// Bytes for an uploaded (blob) file or a file in the property's Google Drive folder.
+async function fileBuffer(file) {
+  if (file.source === 'drive') return downloadDriveFile(file);
+  return blobBuffer(file.pathname);
+}
+
+function fileLabel(file) {
+  return file.source === 'drive' ? `Google Drive: ${file.displayName || file.name}` : (file.name || 'document');
+}
+
 function isPdf(file) {
   const name = (file.name || '').toLowerCase();
   const ct = (file.contentType || '').toLowerCase();
@@ -37,7 +48,7 @@ function isPdf(file) {
 
 // True when a file looks like an uploaded comparable-sales document.
 function isCompFile(file) {
-  return COMP_RE.test(file.name || '') || COMP_RE.test(file.pathname || '');
+  return COMP_RE.test(file.name || '') || COMP_RE.test(file.pathname || '') || COMP_RE.test(file.displayName || '');
 }
 
 // Extract plain text from an uploaded file. Images/video/unknown types return ''.
@@ -45,7 +56,7 @@ async function extractText(file, bufOverride) {
   const name = (file.name || '').toLowerCase();
   const ct = (file.contentType || '').toLowerCase();
   try {
-    const buf = bufOverride || (await blobBuffer(file.pathname));
+    const buf = bufOverride || (await fileBuffer(file));
     if (!buf) return '';
     if (ct === 'application/pdf' || name.endsWith('.pdf')) {
       const { extractText: pdfExtract, getDocumentProxy } = await import('unpdf');
@@ -98,7 +109,23 @@ export default async function handler(req, res) {
     const p = (data.ranked || data)[id];
     if (!p) return res.status(404).json({ error: 'Property not found' });
 
-    const files = p.files || [];
+    // Uploaded files plus every readable file in the property's Google Drive folder.
+    let driveFiles = [];
+    let driveError = null;
+    const driveFolderId = folderIdFromUrl(p.driveUrl);
+    if (driveFolderId) {
+      if (!driveConfig().configured) {
+        driveError = driveErrorMessage(null);
+      } else {
+        try {
+          driveFiles = (await listDriveFiles(driveFolderId)).map(asExtractable).filter(isReadable);
+        } catch (e) {
+          console.warn('drive read failed', e.message, e.detail || '');
+          driveError = driveErrorMessage(e);
+        }
+      }
+    }
+    const files = [...(p.files || []), ...driveFiles];
     const compFiles = files.filter(isCompFile);
     const useUploadedComps = compFiles.length > 0;
 
@@ -108,17 +135,18 @@ export default async function handler(req, res) {
     const orderedFiles = [...compFiles, ...files.filter((f) => !isCompFile(f))];
     const pdfBlocks = [];       // native base64 PDF document blocks for uploaded comps
     let pdfBudget = MAX_PDF_TOTAL;
+    const driveRead = [];       // Drive files whose text made it into the prompt
 
     for (const f of orderedFiles) {
       let buf = null;
       // Attach uploaded comp PDFs as native documents so the model reads tables/figures directly.
       if (useUploadedComps && isCompFile(f) && isPdf(f) && pdfBlocks.length < MAX_COMP_PDFS) {
-        buf = await blobBuffer(f.pathname);
+        buf = await fileBuffer(f);
         if (buf && buf.length <= MAX_PDF_BYTES && buf.length <= pdfBudget) {
           pdfBudget -= buf.length;
           pdfBlocks.push({
             type: 'document',
-            title: (f.name || 'Comparable sales').slice(0, 120),
+            title: (f.displayName || f.name || 'Comparable sales').slice(0, 120),
             source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') },
           });
         }
@@ -127,7 +155,8 @@ export default async function handler(req, res) {
       const t = await extractText(f, buf);
       if (t && t.trim()) {
         const tag = isCompFile(f) ? ' [COMPARABLE SALES DOCUMENT]' : '';
-        docText += `\n\n===== ${f.name || 'document'}${tag} =====\n${t.trim()}`;
+        docText += `\n\n===== ${fileLabel(f)}${tag} =====\n${t.trim()}`;
+        if (f.source === 'drive') driveRead.push(f.displayName || f.name);
       }
     }
     docText = docText.slice(0, MAX_DOC_CHARS);
@@ -143,11 +172,12 @@ export default async function handler(req, res) {
       `Rooms/keys: ${p.rooms || '-'}`,
       `Deal stage: ${p.status || '-'}`,
       `Listing: ${p.listingUrl || '-'}`,
+      `Google Drive folder: ${p.driveUrl ? `${p.driveUrl} (${driveFiles.length} readable file${driveFiles.length === 1 ? '' : 's'})` : '-'}`,
       `Nehemiah score: ${p.percent}%`,
     ].join('\n');
 
     const compsProvenance = useUploadedComps
-      ? `COMPS SOURCE: UPLOADED DOCUMENTS. The user's own comparable-sales documents are attached and/or extracted below (marked [COMPARABLE SALES DOCUMENT]). Draw every comp from those documents ONLY — do not use outside or web data. Begin section 4 with the exact italic line: *Comps from uploaded documents.* Apply the acreage filter strictly and cite the specific comps by name.`
+      ? `COMPS SOURCE: UPLOADED DOCUMENTS. The user's own comparable-sales documents (uploaded or in the property's Google Drive folder) are attached and/or extracted below (marked [COMPARABLE SALES DOCUMENT]). Draw every comp from those documents ONLY — do not use outside or web data. Begin section 4 with the exact italic line: *Comps from uploaded documents.* Apply the acreage filter strictly and cite the specific comps by name.`
       : `COMPS SOURCE: WEB SEARCH. No comparable-sales documents were uploaded. Use the web_search tool to find qualifying large-parcel (roughly 25 to 30+ acre) resort, ranch, estate, or land sales that CLOSED within the last 24 months, prioritizing the same market and comparable asset types. Begin section 4 with the exact italic line: *Comps pulled from web, last 24 months.* For every comp, note the source and the sale date. Apply the acreage filter strictly.`;
 
     const prompt =
@@ -193,8 +223,8 @@ ${crit}
 OWNER NOTES:
 ${(p.notes || '(none)').slice(0, 8000)}
 
-EXTRACTED DOCUMENT TEXT (may be truncated):
-${docText || '(no extractable text from uploaded documents)'}`;
+EXTRACTED DOCUMENT TEXT — uploaded files and the property's Google Drive folder (may be truncated):
+${docText || '(no extractable text from uploaded or Drive documents)'}`;
 
     const content = [...pdfBlocks, { type: 'text', text: prompt }];
     const body = {
@@ -247,7 +277,9 @@ ${docText || '(no extractable text from uploaded documents)'}`;
     return res.status(200).json({
       summary,
       compsSource: useUploadedComps ? 'uploaded' : 'web',
-      compFiles: compFiles.map((f) => f.name || 'document'),
+      compFiles: compFiles.map((f) => f.displayName || f.name || 'document'),
+      driveFiles: driveRead,
+      driveError,
       sources: sources.slice(0, 12),
       model: out.model,
       usage: out.usage,
