@@ -1,6 +1,16 @@
 {
   "rewrites": [
-    { "source": "/api/resort-favorites", "destination": "/api/favorites?kind=resort" },
-    { "source": "/api/(.*)", "destination": "/api/$1" }
+    {
+      "source": "/api/drive",
+      "destination": "/api/exec-summary"
+    },
+    {
+      "source": "/api/resort-favorites",
+      "destination": "/api/favorites?kind=resort"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/$1"
+    }
   ]
 }

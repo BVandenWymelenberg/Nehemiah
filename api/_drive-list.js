@@ -12,7 +12,7 @@ function validToken(token) {
 // GET /api/drive?folder=<Drive folder link>
 // Lists the files Nehemiah can read in a property's Drive folder, so the
 // Property Analyzer can show what the Executive Summary will draw on.
-export default async function handler(req, res) {
+export async function driveListHandler(req, res) {
   if (req.method !== 'GET') { res.setHeader('Allow', 'GET'); return res.status(405).json({ error: 'Method not allowed' }); }
   const token = (req.headers.authorization || '').startsWith('Bearer ')
     ? req.headers.authorization.slice(7) : req.query.token;
