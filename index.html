@@ -3191,6 +3191,12 @@
                         <div><label>Acreage</label><input type="text" id="analyzerPropAcreage" placeholder="acres"></div>
                         <div><label>Rooms / keys</label><input type="text" id="analyzerPropRooms" placeholder="#"></div>
                         <div><label>Listing URL</label><input type="text" id="analyzerPropUrl" placeholder="https://"></div>
+                        <div class="analyzer-drive-field"><label>Google Drive folder</label>
+                            <div class="analyzer-drive-row">
+                                <input type="text" id="analyzerPropDrive" placeholder="Paste the Google Drive folder link (https://drive.google.com/drive/folders/…)" oninput="updateAnalyzerDriveLink()">
+                                <a id="analyzerDriveOpen" class="analyzer-drive-open" href="#" target="_blank" rel="noopener" title="Open this property's Google Drive folder">📂 Open Drive</a>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="analyzer-subtabs">
@@ -3239,6 +3245,14 @@
                         </div>
                         <div id="analyzerUploadStatus" class="nh-uploading"></div>
                         <div id="analyzerFilesList" class="nh-files-list"></div>
+                        <div id="analyzerDriveSection" class="nh-drive-section" style="display:none;">
+                            <div class="nh-files-head">
+                                <strong>Google Drive folder</strong>
+                                <a id="analyzerDriveOpen2" class="analyzer-drive-open" href="#" target="_blank" rel="noopener">📂 Open in Drive ↗</a>
+                            </div>
+                            <iframe id="analyzerDriveFrame" class="nh-drive-frame" title="Google Drive folder contents" loading="lazy"></iframe>
+                            <div class="nh-hint">If the list is blank, you may need to be signed in to Google in this browser or share the folder with your account — the Open button always works.</div>
+                        </div>
                     </div>
                 </div>
 
@@ -8146,7 +8160,7 @@
                 editing: analyzerEditingId,
                 name: val('analyzerPropName'), town: val('analyzerPropTown'), status: val('analyzerPropStatus'),
                 price: val('analyzerPropPrice'), acreage: val('analyzerPropAcreage'), rooms: val('analyzerPropRooms'),
-                url: val('analyzerPropUrl'), notes: val('analyzerNotes'),
+                url: val('analyzerPropUrl'), drive: val('analyzerPropDrive'), notes: val('analyzerNotes'),
                 criteria: analyzerCriteria.map(c => ({ id: c.id, label: c.label, weight: normalizeWeight(c.weight) })),
                 scores: analyzerScores
             });
@@ -8484,9 +8498,10 @@
             analyzerEditingId = null;
             document.getElementById('analyzerPropName').value = '';
             document.getElementById('analyzerCardTitle').textContent = 'New Property';
-            ['analyzerPropTown', 'analyzerPropPrice', 'analyzerPropAcreage', 'analyzerPropRooms', 'analyzerPropUrl', 'analyzerNotes'].forEach(idv => {
+            ['analyzerPropTown', 'analyzerPropPrice', 'analyzerPropAcreage', 'analyzerPropRooms', 'analyzerPropUrl', 'analyzerPropDrive', 'analyzerNotes'].forEach(idv => {
                 const el = document.getElementById(idv); if (el) el.value = '';
             });
+            updateAnalyzerDriveLink();
             const st = document.getElementById('analyzerPropStatus'); if (st) st.value = '';
             analyzerCriteria = getStartingCriteria();
             analyzerScores = {};
@@ -8526,6 +8541,7 @@
                 acreage: (document.getElementById('analyzerPropAcreage').value || '').trim(),
                 rooms: (document.getElementById('analyzerPropRooms').value || '').trim(),
                 listingUrl: (document.getElementById('analyzerPropUrl').value || '').trim(),
+                driveUrl: (document.getElementById('analyzerPropDrive').value || '').trim(),
                 notes: (document.getElementById('analyzerNotes').value || ''),
                 files: existing.files || [],
                 criteria: analyzerCriteria.map(c => ({ ...c, weight: normalizeWeight(c.weight) })),
@@ -9217,6 +9233,8 @@
             document.getElementById('analyzerPropAcreage').value = p.acreage || '';
             document.getElementById('analyzerPropRooms').value = p.rooms || '';
             document.getElementById('analyzerPropUrl').value = p.listingUrl || '';
+            document.getElementById('analyzerPropDrive').value = p.driveUrl || '';
+            updateAnalyzerDriveLink();
             document.getElementById('analyzerNotes').value = p.notes || '';
             analyzerCriteria = (p.criteria || []).map(c => ({ ...c, weight: normalizeWeight(c.weight) }));
             analyzerScores = { ...(p.scores || {}) };
@@ -9621,6 +9639,35 @@
             setTimeout(() => document.addEventListener('click', closeFileMenu), 0);
         }
 
+        // ---- Google Drive folder link per property ----
+        function normalizeDriveUrl(raw) {
+            raw = (raw || '').trim();
+            if (!raw) return '';
+            if (!/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+            try { const u = new URL(raw); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch (e) { return ''; }
+        }
+        function driveFolderId(url) {
+            const m = (url || '').match(/\/folders\/([A-Za-z0-9_-]+)/) || (url || '').match(/[?&]id=([A-Za-z0-9_-]+)/);
+            return m ? m[1] : '';
+        }
+        function updateAnalyzerDriveLink() {
+            const url = normalizeDriveUrl(document.getElementById('analyzerPropDrive')?.value);
+            ['analyzerDriveOpen', 'analyzerDriveOpen2'].forEach(id => {
+                const a = document.getElementById(id);
+                if (!a) return;
+                if (url) { a.href = url; a.classList.remove('disabled'); a.removeAttribute('aria-disabled'); }
+                else { a.removeAttribute('href'); a.classList.add('disabled'); a.setAttribute('aria-disabled', 'true'); }
+            });
+            const sec = document.getElementById('analyzerDriveSection');
+            const frame = document.getElementById('analyzerDriveFrame');
+            const fid = driveFolderId(url);
+            if (sec && frame) {
+                sec.style.display = fid ? '' : 'none';
+                const src = fid ? 'https://drive.google.com/embeddedfolderview?id=' + encodeURIComponent(fid) + '#list' : '';
+                if (frame.dataset.src !== src) { frame.dataset.src = src; if (src) frame.src = src; else frame.removeAttribute('src'); }
+            }
+        }
+
         function renderAnalyzerFiles() {
             const wrap = document.getElementById('analyzerFilesList');
             if (!wrap) return;
@@ -9811,6 +9858,14 @@
     /* ---- Analyzer details + sub-tabs + files ---- */
     .analyzer-details-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
     .analyzer-details-grid > div { display: flex; flex-direction: column; gap: 4px; }
+    .analyzer-details-grid > .analyzer-drive-field { grid-column: 1 / -1; }
+    .analyzer-drive-row { display: flex; gap: 8px; align-items: stretch; }
+    .analyzer-drive-row input { flex: 1; min-width: 0; }
+    .analyzer-drive-open { display: inline-flex; align-items: center; white-space: nowrap; padding: 6px 12px; border-radius: 8px; border: 1px solid #0891b2; background: #ecfeff; color: #0e7490; font-size: 0.84rem; font-weight: 600; text-decoration: none; }
+    .analyzer-drive-open:hover { background: #cffafe; }
+    .analyzer-drive-open.disabled { border-color: #e2e8f0; background: #f8fafc; color: #94a3b8; pointer-events: none; }
+    .nh-drive-section { margin-top: 16px; }
+    .nh-drive-frame { width: 100%; height: 320px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
     .analyzer-details-grid label { font-size: 0.72rem; font-weight: 600; color: #64748b; }
     .analyzer-details-grid input, .analyzer-details-grid select { padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.86rem; font-family: inherit; }
     @media (max-width: 640px) { .analyzer-details-grid { grid-template-columns: 1fr 1fr; } }
